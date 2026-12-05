@@ -2,10 +2,40 @@
 
 Step-by-step: create a Jenkins job that runs [Jenkinsfile](Jenkinsfile) of this directory. The pipeline builds and tests the Spring Boot app, builds the Docker image and pushes it to `ghcr.io`.
 
+```mermaid
+flowchart TB
+    SCM(["Checkout"])
+
+    subgraph BT["maven container"]
+        direction TB
+        S1["Build"] --> S2["Test"] --> S3["Package"]
+    end
+
+    DB["Docker build"]
+    Q{"PUSH_IMAGE?"}
+    DP["Docker push"]
+    DONE(["Clean up"])
+
+    SCM --> S1
+    S3 --> DB --> Q
+    Q -- yes --> DP --> DONE
+    Q -. no .-> DONE
+
+    S2 -.-> R[/"JUnit report"/]
+    S3 -.-> A[/"app.jar"/]
+    DP -.-> I[/"image on ghcr.io"/]
 ```
-Build ─► Test ─► Package ─► Docker build ─► Docker push
-└──── inside maven:3.9-eclipse-temurin-25 ────┘                (only if PUSH_IMAGE is ticked)
-```
+
+| Stage        | Command                                         | Result                                   |
+|--------------|-------------------------------------------------|------------------------------------------|
+| Build        | `mvn compile`                                   |                                          |
+| Test         | `mvn test`                                      | JUnit report (`target/surefire-reports`) |
+| Package      | `mvn package -DskipTests`                       | artifact `target/app.jar`                |
+| Docker build | `docker build -f Dockerfile.multistage`         | image tagged `<commit>-<build>` and `latest` |
+| Docker push  | `docker login` + `docker push` (only if `PUSH_IMAGE` is ticked) | `ghcr.io/<user>/tickets-backend` |
+| Clean up     | `docker rmi` (`post` section, always runs)      |                                          |
+
+Build, Test and Package run inside the `maven:3.9-eclipse-temurin-25` container. Solid arrows: the order of the stages. Dotted arrows: what a stage produces.
 
 How to install Jenkins itself: [../Jenkins.md](../Jenkins.md).
 

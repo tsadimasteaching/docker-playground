@@ -2,10 +2,40 @@
 
 Step-by-step: create a Jenkins job that runs [Jenkinsfile](Jenkinsfile) of this directory. The pipeline installs the dependencies, tests and builds the Vue app, builds the Docker image and pushes it to `ghcr.io`.
 
+```mermaid
+flowchart TB
+    SCM(["Checkout"])
+
+    subgraph BT["node container"]
+        direction TB
+        S1["Install"] --> S2["Test"] --> S3["Build"]
+    end
+
+    DB["Docker build"]
+    Q{"PUSH_IMAGE?"}
+    DP["Docker push"]
+    DONE(["Clean up"])
+
+    SCM --> S1
+    S3 --> DB --> Q
+    Q -- yes --> DP --> DONE
+    Q -. no .-> DONE
+
+    S2 -.-> R[/"JUnit report"/]
+    S3 -.-> A[/"dist/"/]
+    DP -.-> I[/"image on ghcr.io"/]
 ```
-Install ─► Test ─► Build ─► Docker build ─► Docker push
-└──── inside node:24-alpine ────┘                 (only if PUSH_IMAGE is ticked)
-```
+
+| Stage        | Command                                         | Result                                   |
+|--------------|-------------------------------------------------|------------------------------------------|
+| Install      | `npm ci`                                        |                                          |
+| Test         | `vitest run` (JUnit reporter)                   | JUnit report (`reports/junit.xml`)       |
+| Build        | `npm run build`                                 | artifact `dist/`                         |
+| Docker build | `docker build -f Dockerfile.multistage`         | image tagged `<commit>-<build>` and `latest` |
+| Docker push  | `docker login` + `docker push` (only if `PUSH_IMAGE` is ticked) | `ghcr.io/<user>/tickets-frontend` |
+| Clean up     | `docker rmi` (`post` section, always runs)      |                                          |
+
+Install, Test and Build run inside the `node:24-alpine` container. Solid arrows: the order of the stages. Dotted arrows: what a stage produces.
 
 How to install Jenkins itself: [../Jenkins.md](../Jenkins.md).
 
