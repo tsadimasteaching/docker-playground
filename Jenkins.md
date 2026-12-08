@@ -119,6 +119,7 @@ Plugins to install afterwards (*Manage Jenkins → Plugins → Available plugins
 | [GitHub](https://plugins.jenkins.io/github/) | Webhooks from GitHub (section 5) |
 | [SSH Agent](https://plugins.jenkins.io/ssh-agent/) | `sshagent(...)` for deployments over SSH (section 6) |
 | [Ansible](https://plugins.jenkins.io/ansible/) | `ansiblePlaybook(...)` (section 6) |
+| [SonarQube Scanner](https://plugins.jenkins.io/sonar/) | `withSonarQubeEnv` / `waitForQualityGate`: code analysis and test coverage ([SonarQube.md](SonarQube.md)) |
 
 *Git*, *Pipeline*, *Credentials Binding*, *JUnit* and *Timestamper* (needed for `timestamps()`) come with the suggested plugins.
 
@@ -575,3 +576,4 @@ sudo snap install yq     # yq v4 (mikefarah). The old v3 has a different syntax
 - SSH Agent plugin: <https://plugins.jenkins.io/ssh-agent/>
 - Ansible in a Jenkins pipeline with Ansible Vault secrets: <http://www.inanzzz.com/index.php/post/jme8/using-ansible-in-jenkins-pipeline-to-deploy-application-secrets-encrypted-with-ansible-vault>
 - Pushing the images of this repo to ghcr.io from Jenkins: [ContainerRegistry.md](ContainerRegistry.md#6-pushing-from-jenkins)
+- Code analysis and test coverage with SonarQube: [SonarQube.md](SonarQube.md)

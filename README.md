@@ -26,10 +26,12 @@ The app is a small **ticketing system**:
 | [`compose.yaml`](compose.yaml)    | Starts the whole stack (db + backend + frontend) with one command        |
 | [`compose.secrets.yaml`](compose.secrets.yaml) | Same stack, but the DB password is passed as a Compose **secret** (section 5) |
 | [`compose.distroless.yaml`](compose.distroless.yaml) | Override file: builds the backend from `Dockerfile.distroless` (section 7) |
+| [`compose.sonarqube.yaml`](compose.sonarqube.yaml) | SonarQube server (+ its PostgreSQL) for the Jenkins pipelines; separate from the app stack |
 | [`.env.example`](.env.example)    | Template for `.env` (DB credentials, ports) used by Compose              |
-| `backend/Jenkinsfile`, `frontend/Jenkinsfile` | Jenkins pipelines for each component: build, test, Docker image, push to ghcr.io. See the *CI with Jenkins* section of each README |
+| `backend/Jenkinsfile`, `frontend/Jenkinsfile` | Jenkins pipelines for each component: build, test (with coverage), optional SonarQube analysis, Docker image, push to ghcr.io. See the *CI with Jenkins* section of each README |
 | [`Jenkins.md`](Jenkins.md)        | Installing and setting up Jenkins on a VM, pipeline syntax reference, GitHub webhooks, SSH/Ansible deploys |
 | [`ContainerRegistry.md`](ContainerRegistry.md) | Pushing the images to GitHub Packages (`ghcr.io`): by hand, from Jenkins, from GitHub Actions (section 6) |
+| [`SonarQube.md`](SonarQube.md) | Test coverage (JaCoCo, Vitest) and code analysis with SonarQube: server, Jenkins integration, quality gate |
 
 Each component has **two Dockerfiles** so you can compare them:
 

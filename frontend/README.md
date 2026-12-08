@@ -87,6 +87,7 @@ Tests use [Vitest](https://vitest.dev/) and [Vue Test Utils](https://test-utils.
 ```bash
 npm test             # run once
 npm run test:watch   # re-run on file changes
+npm run coverage     # run once and measure coverage: open coverage/index.html
 ```
 
 | Test file                                                       | What it checks                                              |
@@ -94,9 +95,11 @@ npm run test:watch   # re-run on file changes
 | [api.test.js](src/__tests__/api.test.js)                         | Basic auth header, JSON body, error handling (mocked `fetch`) |
 | [TicketBoard.test.js](src/__tests__/TicketBoard.test.js)         | USER sees the form and edit buttons; AGENT can assign; creating a ticket |
 
+**Coverage** uses `@vitest/coverage-v8`, configured in the `test.coverage` block of [vite.config.js](vite.config.js). Besides the HTML report it writes `coverage/lcov.info` for SonarQube ([sonar-project.properties](sonar-project.properties), [../SonarQube.md](../SonarQube.md)).
+
 ## CI with Jenkins
 
-[Jenkinsfile](Jenkinsfile) is a declarative pipeline: **Install** (`npm ci`) → **Test** (Vitest with its built-in JUnit reporter, so the results show up in Jenkins) → **Build** (`npm run build`, archives `dist/`) → **Docker build** (`Dockerfile.multistage`, tagged `<short commit>-<build number>` and `latest`) → **Docker push** to `ghcr.io/<user>/tickets-frontend` (untick the `PUSH_IMAGE` parameter to skip it).
+[Jenkinsfile](Jenkinsfile) is a declarative pipeline: **Install** (`npm ci`) → **Test** (Vitest with its built-in JUnit reporter, so the results show up in Jenkins, and coverage) → **Build** (`npm run build`, archives `dist/`) → **SonarQube** + **Quality gate** (`sonar-scanner` in a container, only with the `SONAR_ANALYSIS` parameter) → **Docker build** (`Dockerfile.multistage`, tagged `<short commit>-<build number>` and `latest`) → **Docker push** to `ghcr.io/<user>/tickets-frontend` (untick the `PUSH_IMAGE` parameter to skip it).
 
 Node runs inside the `node:24-alpine` container, so the Jenkins agent needs only **Docker** plus the *Docker Pipeline*, *Credentials Binding* and *JUnit* plugins. To set it up, create a *Pipeline* (or *Multibranch Pipeline*) job → *Pipeline script from SCM* → **Script Path: `frontend/Jenkinsfile`**. For the push you need the `docker-push-secret` credential: see [ContainerRegistry.md, section 6](../ContainerRegistry.md#6-pushing-from-jenkins).
 

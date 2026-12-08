@@ -23,3 +23,10 @@ reports/
 
 # Kubernetes registry credentials (ContainerRegistry.md, section 8)
 .dockerconfig.json
+
+# Test coverage (JaCoCo writes to target/, Vitest to coverage/)
+coverage/
+
+# SonarQube scanner work and cache folders
+.scannerwork/
+.sonar/

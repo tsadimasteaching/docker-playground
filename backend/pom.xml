@@ -20,6 +20,13 @@
     <properties>
         <java.version>25</java.version>
         <springdoc.version>3.2.0</springdoc.version>
+        <jacoco.version>0.8.16</jacoco.version>
+        <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
+
+        <!-- SonarQube (see ../SonarQube.md). The JaCoCo report is picked up from
+             target/site/jacoco/jacoco.xml, the default path, so no setting is needed. -->
+        <sonar.projectKey>tickets-backend</sonar.projectKey>
+        <sonar.projectName>tickets-backend</sonar.projectName>
     </properties>
 
     <dependencies>
@@ -80,10 +87,44 @@
 
     <build>
         <finalName>app</finalName>
+        <pluginManagement>
+            <plugins>
+                <!-- Pins the version used by `mvn sonar:sonar` -->
+                <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>${sonar-maven-plugin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <!-- Test coverage: `mvn test` writes target/site/jacoco/index.html (for people)
+                 and target/site/jacoco/jacoco.xml (for SonarQube) -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <!-- Adds the JaCoCo agent to the JVM that runs the tests -->
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <!-- Default phase is verify; test makes `mvn test` enough -->
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

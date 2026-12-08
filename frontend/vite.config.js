@@ -18,5 +18,15 @@ export default defineConfig({
   // Vitest: simulate a browser (DOM, sessionStorage) with jsdom
   test: {
     environment: 'jsdom',
+    // `npm run coverage` (or `vitest run --coverage`) writes coverage/:
+    //   coverage/index.html  report for people
+    //   coverage/lcov.info   report for SonarQube (see sonar-project.properties)
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html', 'lcov'],
+      // Measure every source file, also the ones no test imports (they show up as 0%)
+      include: ['src/**/*.{js,vue}'],
+      exclude: ['src/__tests__/**', 'src/main.js'],
+    },
   },
 })

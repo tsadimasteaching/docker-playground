@@ -1,0 +1,68 @@
+# SonarQube server (Community Build) for the Jenkins pipelines. See SonarQube.md.
+#
+# It is CI infrastructure, not part of the application, so it is a separate
+# compose project: run it next to Jenkins (e.g. on the Jenkins VM).
+#
+# Once per host (SonarQube runs Elasticsearch inside, which refuses to start without it):
+#   sudo sysctl -w vm.max_map_count=524288
+#   echo 'vm.max_map_count=524288' | sudo tee /etc/sysctl.d/99-sonarqube.conf   # keep after reboot
+#
+# Start:                 docker compose -f compose.sonarqube.yaml up -d
+# Follow the start-up:   docker compose -f compose.sonarqube.yaml logs -f sonarqube
+# Stop (keep data):      docker compose -f compose.sonarqube.yaml down
+# Stop and wipe all:     docker compose -f compose.sonarqube.yaml down -v
+#
+# UI: http://<host>:9000   first login admin / admin (you must change it)
+#
+#   Jenkins ──(scanner uploads report)──► sonarqube (:9000) ──► sonar-db (PostgreSQL)
+#      ▲                                      │
+#      └──────(webhook: quality gate)─────────┘
+
+name: sonarqube
+
+services:
+  sonar-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: sonar
+      POSTGRES_USER: sonar
+      # Only reachable on this compose network (no ports published), so a
+      # default is acceptable; set SONAR_DB_PASSWORD in .env to change it.
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:-sonar}
+    volumes:
+      - sonar-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  sonarqube:
+    image: sonarqube:community # free Community Build; pin e.g. 26.12.0.136340-community for repeatable setups
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:-sonar}
+    depends_on:
+      sonar-db:
+        condition: service_healthy
+    volumes:
+      - sonar-data:/opt/sonarqube/data # Elasticsearch indexes
+      - sonar-extensions:/opt/sonarqube/extensions # installed plugins
+      - sonar-logs:/opt/sonarqube/logs
+    ulimits: # limits Elasticsearch checks at start-up
+      nofile:
+        soft: 131072
+        hard: 131072
+      nproc:
+        soft: 8192
+        hard: 8192
+    ports:
+      - "${SONAR_PORT:-9000}:9000"
+    restart: unless-stopped
+
+volumes:
+  sonar-db-data:
+  sonar-data:
+  sonar-extensions:
+  sonar-logs:

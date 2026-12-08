@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------------------
 // Jenkinsfile — backend (Spring Boot / Maven)
 //
-//   Build -> Test -> Package -> Docker build -> Docker push (ghcr.io)
+//   Build -> Test -> SonarQube -> Package -> Quality gate
+//         -> Docker build -> Docker push (ghcr.io)
 //
 // Jenkins job setup (Pipeline or Multibranch Pipeline):
 //   Definition:  Pipeline script from SCM
@@ -14,6 +15,10 @@
 // Pushing needs a Jenkins credential of kind "Secret text" with
 // id 'docker-push-secret' holding a GitHub token with write:packages.
 // See ../ContainerRegistry.md, section "Pushing from Jenkins".
+//
+// The SonarQube stages need the "SonarQube Scanner" plugin and a SonarQube
+// server registered in Manage Jenkins -> System under the name 'sonarqube'.
+// See ../SonarQube.md. They run only when SONAR_ANALYSIS is ticked.
 // ---------------------------------------------------------------------------
 pipeline {
     agent any
@@ -21,6 +26,8 @@ pipeline {
     parameters {
         booleanParam(name: 'PUSH_IMAGE', defaultValue: true,
                      description: 'Push the image to the container registry (needs the docker-push-secret credential)')
+        booleanParam(name: 'SONAR_ANALYSIS', defaultValue: false,
+                     description: 'Analyse the code and its test coverage with SonarQube (needs the sonarqube server in Jenkins)')
     }
 
     options {
@@ -67,7 +74,8 @@ pipeline {
                     steps {
                         dir('backend') {
                             // Unit + slice tests run against H2 (src/test/resources),
-                            // so no PostgreSQL is needed here.
+                            // so no PostgreSQL is needed here. JaCoCo (pom.xml) records
+                            // the coverage and writes target/site/jacoco/jacoco.xml.
                             sh 'mvn -B -ntp test'
                         }
                     }
@@ -75,6 +83,21 @@ pipeline {
                         always {
                             junit allowEmptyResults: true,
                                   testResults: 'backend/target/surefire-reports/*.xml'
+                        }
+                    }
+                }
+
+                stage('SonarQube') {
+                    when { expression { params.SONAR_ANALYSIS } }
+                    steps {
+                        // Sets SONAR_HOST_URL and the token of the server named 'sonarqube'
+                        withSonarQubeEnv('sonarqube') {
+                            dir('backend') {
+                                // Reads the classes and the JaCoCo report the previous
+                                // stages left in target/, so nothing is rebuilt.
+                                // Project key and name: <sonar.*> properties in pom.xml.
+                                sh 'mvn -B -ntp sonar:sonar'
+                            }
                         }
                     }
                 }
@@ -91,6 +114,18 @@ pipeline {
                             archiveArtifacts artifacts: 'backend/target/app.jar', fingerprint: true
                         }
                     }
+                }
+            }
+        }
+
+        stage('Quality gate') {
+            when { expression { params.SONAR_ANALYSIS } }
+            steps {
+                // SonarQube processes the report in the background and then calls the
+                // Jenkins webhook (../SonarQube.md). A failed gate fails the build,
+                // so no image is built or pushed.
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
                 }
             }
         }

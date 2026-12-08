@@ -11,13 +11,15 @@ flowchart TB
         S1["Install"] --> S2["Test"] --> S3["Build"]
     end
 
+    SQ["SonarQube<br/>(scanner container)"]
+    QG{"Quality gate"}
     DB["Docker build"]
     Q{"PUSH_IMAGE?"}
     DP["Docker push"]
     DONE(["Clean up"])
 
     SCM --> S1
-    S3 --> DB --> Q
+    S3 --> SQ --> QG -- passed --> DB --> Q
     Q -- yes --> DP --> DONE
     Q -. no .-> DONE
 
@@ -29,13 +31,15 @@ flowchart TB
 | Stage        | Command                                         | Result                                   |
 |--------------|-------------------------------------------------|------------------------------------------|
 | Install      | `npm ci`                                        |                                          |
-| Test         | `vitest run` (JUnit reporter)                   | JUnit report (`reports/junit.xml`)       |
+| Test         | `vitest run --coverage` (JUnit reporter)        | JUnit report (`reports/junit.xml`), coverage (`coverage/`) |
 | Build        | `npm run build`                                 | artifact `dist/`                         |
+| SonarQube    | `sonar-scanner` (only if `SONAR_ANALYSIS` is ticked) | analysis + coverage in SonarQube   |
+| Quality gate | `waitForQualityGate` (only if `SONAR_ANALYSIS` is ticked) | fails the build if the gate fails |
 | Docker build | `docker build -f Dockerfile.multistage`         | image tagged `<commit>-<build>` and `latest` |
 | Docker push  | `docker login` + `docker push` (only if `PUSH_IMAGE` is ticked) | `ghcr.io/<user>/tickets-frontend` |
 | Clean up     | `docker rmi` (`post` section, always runs)      |                                          |
 
-Install, Test and Build run inside the `node:24-alpine` container. Solid arrows: the order of the stages. Dotted arrows: what a stage produces.
+Install, Test and Build run inside the `node:24-alpine` container, SonarQube inside `sonarsource/sonar-scanner-cli`. The SonarQube and Quality gate stages are skipped unless the `SONAR_ANALYSIS` parameter is ticked; setting up SonarQube: [../SonarQube.md](../SonarQube.md). Solid arrows: the order of the stages. Dotted arrows: what a stage produces.
 
 How to install Jenkins itself: [../Jenkins.md](../Jenkins.md).
 
@@ -114,6 +118,7 @@ After the first build, the button is **Build with Parameters**:
 
 - `PUSH_IMAGE` ticked: the whole pipeline, including the push to `ghcr.io`.
 - `PUSH_IMAGE` unticked: everything except the push. The `Docker push` stage is shown as skipped.
+- `SONAR_ANALYSIS` ticked: also the SonarQube and Quality gate stages. Needs the SonarQube server set up in Jenkins first ([../SonarQube.md](../SonarQube.md)).
 
 The first build is slower because it downloads the `node` image and all npm packages. Later builds reuse the image and the npm cache (kept in the workspace, `.npm`), so `npm ci` is much faster. `npm ci` still deletes and recreates `node_modules` on every build, so the installed packages always match `package-lock.json` exactly.
 
@@ -153,6 +158,8 @@ The frontend image alone only serves the static pages. Its nginx forwards `/api`
 | `invalid reference format: repository name must be lowercase` | `REGISTRY_USER` contains capitals |
 | `Test Files  1 failed` / `script returned exit code 1` in the Test stage | A test failed: open **Tests** in the build to see which one and why. The later stages do not run |
 | `Timeout has been exceeded` | The build took more than 20 minutes (`timeout(...)` in `options`); usually a slow first download of the image and dependencies. Run it again |
+
+Errors in the SonarQube and Quality gate stages: [../SonarQube.md, section 9](../SonarQube.md#9-when-something-fails).
 
 To check the Jenkinsfile for syntax errors before you push it, see [../Jenkins.md, section 9](../Jenkins.md#9-editor-support-and-linting).
 

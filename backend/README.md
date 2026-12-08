@@ -140,9 +140,11 @@ mvn test
 | [TicketControllerTest](src/test/java/gr/hua/dit/tickets/web/TicketControllerTest.java)   | `@SpringBootTest` + MockMvc, incl. security |
 | [TicketsApplicationTests](src/test/java/gr/hua/dit/tickets/TicketsApplicationTests.java) | context loads                         |
 
+**Coverage.** [JaCoCo](https://www.jacoco.org/jacoco/) (`jacoco-maven-plugin` in [pom.xml](pom.xml)) records which lines the tests run. After `mvn test` open `target/site/jacoco/index.html`; `target/site/jacoco/jacoco.xml` is the same report for SonarQube ([../SonarQube.md](../SonarQube.md)).
+
 ## CI with Jenkins
 
-[Jenkinsfile](Jenkinsfile) is a declarative pipeline: **Build** (`mvn compile`) → **Test** (`mvn test`, JUnit report in Jenkins) → **Package** (archives `app.jar`) → **Docker build** (`Dockerfile.multistage`, tagged `<short commit>-<build number>` and `latest`) → **Docker push** to `ghcr.io/<user>/tickets-backend` (untick the `PUSH_IMAGE` parameter to skip it).
+[Jenkinsfile](Jenkinsfile) is a declarative pipeline: **Build** (`mvn compile`) → **Test** (`mvn test`, JUnit report in Jenkins, JaCoCo coverage) → **SonarQube** (`mvn sonar:sonar`, only with the `SONAR_ANALYSIS` parameter) → **Package** (archives `app.jar`) → **Quality gate** (only with `SONAR_ANALYSIS`) → **Docker build** (`Dockerfile.multistage`, tagged `<short commit>-<build number>` and `latest`) → **Docker push** to `ghcr.io/<user>/tickets-backend` (untick the `PUSH_IMAGE` parameter to skip it).
 
 Maven and the JDK run inside the `maven:3.9-eclipse-temurin-25` container, so the Jenkins agent needs only **Docker** plus the *Docker Pipeline*, *Credentials Binding* and *JUnit* plugins. To set it up, create a *Pipeline* (or *Multibranch Pipeline*) job → *Pipeline script from SCM* → **Script Path: `backend/Jenkinsfile`**. For the push you need the `docker-push-secret` credential: see [ContainerRegistry.md, section 6](../ContainerRegistry.md#6-pushing-from-jenkins).
 

@@ -8,16 +8,17 @@ flowchart TB
 
     subgraph BT["maven container"]
         direction TB
-        S1["Build"] --> S2["Test"] --> S3["Package"]
+        S1["Build"] --> S2["Test"] --> SQ["SonarQube"] --> S3["Package"]
     end
 
+    QG{"Quality gate"}
     DB["Docker build"]
     Q{"PUSH_IMAGE?"}
     DP["Docker push"]
     DONE(["Clean up"])
 
     SCM --> S1
-    S3 --> DB --> Q
+    S3 --> QG -- passed --> DB --> Q
     Q -- yes --> DP --> DONE
     Q -. no .-> DONE
 
@@ -29,13 +30,15 @@ flowchart TB
 | Stage        | Command                                         | Result                                   |
 |--------------|-------------------------------------------------|------------------------------------------|
 | Build        | `mvn compile`                                   |                                          |
-| Test         | `mvn test`                                      | JUnit report (`target/surefire-reports`) |
+| Test         | `mvn test`                                      | JUnit report (`target/surefire-reports`), JaCoCo coverage (`target/site/jacoco`) |
+| SonarQube    | `mvn sonar:sonar` (only if `SONAR_ANALYSIS` is ticked) | analysis + coverage in SonarQube |
 | Package      | `mvn package -DskipTests`                       | artifact `target/app.jar`                |
+| Quality gate | `waitForQualityGate` (only if `SONAR_ANALYSIS` is ticked) | fails the build if the gate fails |
 | Docker build | `docker build -f Dockerfile.multistage`         | image tagged `<commit>-<build>` and `latest` |
 | Docker push  | `docker login` + `docker push` (only if `PUSH_IMAGE` is ticked) | `ghcr.io/<user>/tickets-backend` |
 | Clean up     | `docker rmi` (`post` section, always runs)      |                                          |
 
-Build, Test and Package run inside the `maven:3.9-eclipse-temurin-25` container. Solid arrows: the order of the stages. Dotted arrows: what a stage produces.
+Build, Test, SonarQube and Package run inside the `maven:3.9-eclipse-temurin-25` container. The SonarQube and Quality gate stages are skipped unless the `SONAR_ANALYSIS` parameter is ticked; setting up SonarQube: [../SonarQube.md](../SonarQube.md). Solid arrows: the order of the stages. Dotted arrows: what a stage produces.
 
 How to install Jenkins itself: [../Jenkins.md](../Jenkins.md).
 
@@ -114,6 +117,7 @@ After the first build, the button is **Build with Parameters**:
 
 - `PUSH_IMAGE` ticked: the whole pipeline, including the push to `ghcr.io`.
 - `PUSH_IMAGE` unticked: everything except the push. The `Docker push` stage is shown as skipped.
+- `SONAR_ANALYSIS` ticked: also the SonarQube and Quality gate stages. Needs the SonarQube server set up in Jenkins first ([../SonarQube.md](../SonarQube.md)).
 
 The first build is slow because it downloads the `maven` image and all Maven dependencies. Later builds reuse them (the Maven repository is kept in the workspace, `.m2/repository`) and take much less time.
 
@@ -150,6 +154,8 @@ docker pull ghcr.io/<your-github-username>/tickets-backend:latest
 | `invalid reference format: repository name must be lowercase` | `REGISTRY_USER` contains capitals |
 | `There are test failures` in the Test stage | A test failed: open **Tests** in the build to see which one and why. The later stages do not run |
 | `Timeout has been exceeded` | The build took more than 30 minutes (`timeout(...)` in `options`); usually a slow first download of the image and dependencies. Run it again |
+
+Errors in the SonarQube and Quality gate stages: [../SonarQube.md, section 9](../SonarQube.md#9-when-something-fails).
 
 To check the Jenkinsfile for syntax errors before you push it, see [../Jenkins.md, section 9](../Jenkins.md#9-editor-support-and-linting).
 
