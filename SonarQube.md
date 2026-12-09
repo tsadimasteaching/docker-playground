@@ -71,7 +71,7 @@ Both reports show, per file, which lines (green) and branches (yellow: only some
 
 ## 3. Start the SonarQube server
 
-SonarQube is CI infrastructure, so it gets its own compose file, [compose.sonarqube.yaml](compose.sonarqube.yaml), separate from the application's `compose.yaml`. Run it on the Jenkins VM (or any machine that Jenkins can reach and that can reach Jenkins).
+SonarQube is CI infrastructure, so it gets its own compose file, [compose.sonarqube.yaml](compose.sonarqube.yaml), separate from the application's `compose.yaml`. Run it on the Jenkins VM (or any machine that Jenkins can reach and that can reach Jenkins). Jenkins itself can be installed on the VM or run as a container too ([compose.jenkins.yaml](compose.jenkins.yaml), see section 5.5).
 
 **Requirements.** About **2 GB of free RAM** for SonarQube and its database, plus Docker. SonarQube runs Elasticsearch inside, and Elasticsearch refuses to start unless the host allows enough memory maps. Raise the limit once per host:
 
@@ -121,7 +121,7 @@ On the next page choose **Use the global setting** for the new-code definition (
 
 ### Create a token for Jenkins
 
-The scanner logs in with a token, not with a password. Click your avatar (top right) → **My Account → Security → Generate Tokens**:
+The scanner logs in with a token, not with a password. Click your avatar (top right) → **My Account → Security → Generate Tokens**. In recent versions *My Account* opens on *Profile*, and *Security* is in a side menu that starts collapsed: open it with the panel icon at the top left, or go straight to `http://<vm-ip>:9000/account/security`.
 
 - **Name:** `jenkins`
 - **Type:** **Global Analysis Token** (may analyse every project, can do nothing else)
@@ -167,7 +167,17 @@ Click **Generate** and copy the token (`sqa_...`). It is shown only **once**.
 
 After the upload, SonarQube computes the result in the background. The **Quality gate** stage (`waitForQualityGate`) waits until SonarQube reports back through a webhook. Without the webhook the stage waits until its 5-minute timeout and fails.
 
-In SonarQube: *Administration → Configuration → Webhooks → Create*:
+**First allow Jenkins' address.** Recent versions of SonarQube (e.g. 26.12) refuse webhooks to local and private network addresses (`10.x`, `172.16–31.x`, `192.168.x`; protection against SSRF), unless they are listed. The Jenkins address of a lab VM or of Docker is such an address, so without this step *Create* fails with `Invalid URL: when webhook validation is enabled, webhooks cannot send requests ... to private network addresses`.
+
+*Administration → Configuration → General Settings → Security*, section **Webhooks** → **Allowed addresses**: add the IP address of Jenkins (the `<vm-ip>` of the URL below, e.g. `192.168.56.10`, or `172.17.0.1` with the containers of section 5.5) → **Save**. Only IP addresses or CIDR ranges (`192.168.56.0/24`), no host names. Keep *Enable local webhooks validation* ticked: switching it off would allow every address.
+
+The same from the command line, as admin:
+
+```bash
+curl -u admin:<password> -X POST "http://localhost:9000/api/settings/set?key=sonar.validateWebhooks.allowedAddresses&values=172.17.0.1"
+```
+
+Then create the webhook. In SonarQube: *Administration → Configuration → Webhooks → Create*:
 
 | Field | Value |
 |-------|-------|
@@ -176,6 +186,60 @@ In SonarQube: *Administration → Configuration → Webhooks → Create*:
 | Secret | empty (optional: the same secret can be set in Jenkins under *SonarQube servers → Advanced → Webhook Secret*) |
 
 Here, too, `localhost` does not work: SonarQube runs in a container. If Jenkins listens on another port (see [Jenkins.md, section 1](Jenkins.md#1-installation)), use that one.
+
+### 5.5 Jenkins in a container
+
+If Jenkins runs from [compose.jenkins.yaml](compose.jenkins.yaml) ([Jenkins.md, Option B](Jenkins.md#option-b-jenkins-in-a-container)) next to [compose.sonarqube.yaml](compose.sonarqube.yaml), sections 5.1 to 5.4 stay the same (the SonarQube Scanner plugin is already in the image). Only the **two URLs** need care, because three different containers talk to each other:
+
+```mermaid
+flowchart LR
+    subgraph H["Host (VM or laptop), address e.g. 192.168.56.10"]
+        J["jenkins<br/>published :8080"]
+        SC["maven / sonar-scanner-cli<br/>stage container"]
+        SQ["sonarqube<br/>published :9000"]
+    end
+    J -- "starts" --> SC
+    SC -- "① upload: Server URL<br/>http://192.168.56.10:9000" --> SQ
+    J -- "② waitForQualityGate: Server URL<br/>http://192.168.56.10:9000" --> SQ
+    SQ -- "③ webhook<br/>http://192.168.56.10:8080/sonarqube-webhook/" --> J
+```
+
+| | From | To | Setting | Value |
+|--|------|----|---------|-------|
+| ① | scanner, in a **stage container** started by Jenkins | SonarQube | *Manage Jenkins → System → SonarQube servers → Server URL* | `http://<host>:9000` |
+| ② | Jenkins itself (`waitForQualityGate`) | SonarQube | the same Server URL | `http://<host>:9000` |
+| ③ | SonarQube | Jenkins | *SonarQube → Administration → Webhooks → URL* | `http://<host>:8080/sonarqube-webhook/` |
+
+So: **use the host's address and the published ports** in both places, exactly as in sections 5.3 and 5.4. Both containers publish their port on the host, and every container can reach the host.
+
+What `<host>` is:
+
+| Where it runs | `<host>` |
+|---------------|----------|
+| VM | the VM's IP address (`hostname -I`) or DNS name |
+| Linux laptop | your LAN IP (`ip -4 route get 1.1.1.1`, after `src`), or `172.17.0.1`, the host's address on Docker's default bridge: it does not change when you switch Wi-Fi |
+| Docker Desktop (macOS/Windows) | `host.docker.internal` |
+
+**Why not the container names?** `http://sonarqube:9000` and `http://jenkins:8080` do not work, even though both are containers:
+
+- A container resolves the names of the services of **its own** compose project only. `compose.jenkins.yaml` and `compose.sonarqube.yaml` are two projects with two networks (`jenkins_default`, `sonarqube_default`).
+- Even with a shared network, ① would still fail: the scanner does not run in the Jenkins container but in a stage container that Jenkins starts on Docker's default bridge network, where no compose names exist. Jenkins hands the same Server URL to the scanner (as `SONAR_HOST_URL`) and uses it for ②, so it must work from both places.
+
+**Check** the three connections from the containers themselves (with the host address you chose):
+
+```bash
+docker compose -f compose.jenkins.yaml exec jenkins \
+    curl -s http://<host>:9000/api/system/status                                  # ②: {"status":"UP",...}
+docker run --rm curlimages/curl -s http://<host>:9000/api/system/status           # ①: from a container like the scanner's
+docker compose -f compose.sonarqube.yaml exec sonarqube \
+    curl -s -o /dev/null -w '%{http_code}\n' http://<host>:8080/login             # ③: 200
+```
+
+If one of them hangs, a firewall on the host blocks container traffic to the published port (e.g. `ufw`): allow 8080 and 9000, or allow traffic from the Docker networks (`172.16.0.0/12`).
+
+Set *Manage Jenkins → System → Jenkins Location → Jenkins URL* to `http://<host>:8080/` as well, so the links in Jenkins (and from the SonarQube badge) point to the right place.
+
+> Both on one laptop need about **4 GB** of RAM for Docker (Jenkins ~1 GB, SonarQube + PostgreSQL ~2 GB, plus the build containers). On Docker Desktop raise the limit under *Settings → Resources*.
 
 ## 6. Run the pipelines
 
@@ -294,8 +358,12 @@ Do not put the token in a file of the repository: pass it on the command line or
 | `No such DSL method 'withSonarQubeEnv'` / `'waitForQualityGate'` | The **SonarQube Scanner** plugin is not installed (section 5.1) |
 | `SonarQube installation defined in this job (sonarqube) does not match any configured installation` | No server named exactly `sonarqube` in *Manage Jenkins → System* (section 5.3) |
 | `Connection refused` / `Failed to query server version` / `Fail to get bootstrap index from server` in the SonarQube stage | The server URL in Jenkins is `localhost` (wrong inside a container) or the server is not up. Use the VM's IP (section 5.3) and check `http://<vm-ip>:9000` in a browser |
+| Same errors with Jenkins in a container, and the Server URL is `http://sonarqube:9000` | Container names do not resolve across the two compose projects nor in the scanner's stage container: use the host's address (section 5.5) |
+| Jenkins in a container: `permission denied while trying to connect to the Docker daemon socket` | `DOCKER_GID` in `.env` is not the group of the socket: find it again ([Jenkins.md, Option B](Jenkins.md#option-b-jenkins-in-a-container)) and `docker compose -f compose.jenkins.yaml up -d` |
+| Jenkins in a container: the SonarQube or Test stage does not find files (`jacoco.xml`, `sonar-project.properties`, `package.json`) | The stage container does not see the workspace. The build log must say `Jenkins seems to be running inside container`, and `docker run` must have `--volumes-from`. Run Jenkins from `compose.jenkins.yaml`, not with a bind mount of another host path |
 | `Not authorized` / `HTTP 401` | Token missing, wrong or expired: generate a new one and update the `sonarqube-token` credential |
 | `You're not authorized to analyze this project` / `HTTP 403` | The token's user may not create or analyse the project. Create the projects by hand (section 4) or use a Global Analysis Token of an admin |
+| Creating the webhook: `Invalid URL: when webhook validation is enabled, webhooks cannot send requests ... to private network addresses` | Add the IP address of Jenkins to *Allowed addresses* (section 5.4) |
 | Quality gate stage: `Timeout has been exceeded` (stays at `PENDING`) | The webhook is missing or SonarQube cannot reach Jenkins: check the URL in section 5.4, and *Administration → Webhooks → (last delivery)* in SonarQube for the error |
 | Quality gate stage: `Pipeline aborted due to quality gate failure: ERROR` | Works as intended: open the link to SonarQube to see which condition failed (section 7) |
 | Coverage is **0%** although tests exist | The report was not written or not found. Backend: is `target/site/jacoco/jacoco.xml` there after `mvn test`? Frontend: did the Test stage run with `--coverage`, and does `coverage/lcov.info` exist? The scanner log prints which report files it reads |

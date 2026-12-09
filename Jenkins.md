@@ -77,20 +77,82 @@ sudo -u jenkins docker ps           # check: must work without "permission denie
 
 ### Option B: Jenkins in a container
 
-Handy for trying Jenkins out on your laptop:
+No Java or Jenkins package on the machine: only Docker. Handy on your laptop, and it also works on the VM.
 
-```bash
-docker run -d --name jenkins --restart unless-stopped \
-  -p 8080:8080 -p 50000:50000 \
-  -v jenkins_home:/var/jenkins_home \
-  jenkins/jenkins:lts-jdk21
+The official image `jenkins/jenkins` contains **no Docker CLI**, but the Jenkinsfiles of this repo need one: they run their stages in containers (`agent { docker { ... } }`) and build and push images. So the repo has its own image and a compose file:
+
+| File | What it does |
+|------|--------------|
+| [jenkins/Dockerfile](jenkins/Dockerfile) | `jenkins/jenkins:lts-jdk21` + Docker CLI and buildx |
+| [jenkins/plugins.txt](jenkins/plugins.txt) | Plugins installed into the image: Pipeline, Git, Docker Pipeline, SonarQube Scanner, Pipeline Graph View, ... |
+| [compose.jenkins.yaml](compose.jenkins.yaml) | Builds and starts it, mounts the host's Docker socket |
+
+The CLI in the container talks to the **host's** Docker daemon through the mounted `/var/run/docker.sock` ("Docker outside of Docker"). The containers of the stages (`maven`, `node`, `sonar-scanner-cli`) and the built images are therefore created on the host, **next to** the Jenkins container, not inside it:
+
+```mermaid
+flowchart LR
+    subgraph H["Host: Docker daemon"]
+        J["jenkins container<br/>Docker CLI"]
+        M["maven / node / sonar-scanner-cli<br/>stage containers"]
+        V[("volume jenkins-home<br/>/var/jenkins_home")]
+    end
+    J -- "/var/run/docker.sock:<br/>docker run ..." --> M
+    J --- V
+    M -- "--volumes-from jenkins:<br/>same workspace" --- V
 ```
 
-- `-v jenkins_home:...` keeps all data in a named volume, so it survives `docker rm`.
-- Port `50000` is used only by inbound agents; you can leave it out if you have none.
-- The home directory here is `/var/jenkins_home`, not `/var/lib/jenkins`.
+The Docker Pipeline plugin notices that Jenkins runs in a container (`Jenkins seems to be running inside container ...` in the build log) and starts the stage containers with `--volumes-from` the Jenkins container, so they see the workspace at the same path.
 
-> The official image contains **no Docker CLI**, so the `docker build` / `docker push` stages of this repo will fail in it. To run them you need a custom image with the Docker CLI plus access to a Docker daemon (see the "Docker" section of <https://www.jenkins.io/doc/book/installing/docker/>). For the course, Option A is simpler.
+**1. Allow the socket.** The `jenkins` user in the container (uid 1000) may use the socket only if it is in the group that owns it. That group's id differs from host to host. Find it once:
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine stat -c %g /var/run/docker.sock
+```
+
+and put that number as `DOCKER_GID` into `.env` (in the repo root; if you do not have one yet, `cp .env.example .env` first, which already contains a `DOCKER_GID=` line to edit).
+
+(Asking from a container gives the right value on Docker Desktop too. `compose.jenkins.yaml` refuses to start without `DOCKER_GID`.)
+
+**2. Build and start:**
+
+```bash
+docker compose -f compose.jenkins.yaml up -d --build
+docker compose -f compose.jenkins.yaml logs -f jenkins       # wait for "Jenkins is fully up and running"
+```
+
+**3. Check** that Jenkins can use Docker:
+
+```bash
+docker compose -f compose.jenkins.yaml exec jenkins docker ps
+```
+
+Then continue with [section 2](#2-first-login-and-plugins). The plugins of `plugins.txt` are already installed; the wizard's *Install suggested plugins* adds the rest.
+
+- All data (jobs, credentials, plugins, workspaces) is in the named volume `jenkins-home`, so it survives `down` / `up` and rebuilds of the image. `down -v` wipes it.
+- To use another port, e.g. because the backend uses 8080 (and the frontend 8081), set `JENKINS_PORT=8090` in `.env`.
+- The home directory here is `/var/jenkins_home`, not `/var/lib/jenkins`.
+- Docker commands for the `jenkins` user, e.g. for cleaning up (section 8), run as `docker compose -f compose.jenkins.yaml exec jenkins docker ...`, or simply `docker ...` on the host: it is the same daemon.
+- To connect it to SonarQube, see [SonarQube.md, section 5.5](SonarQube.md#55-jenkins-in-a-container).
+
+**Adding plugins.** The plugins are installed when the **image is built**: the last lines of [jenkins/Dockerfile](jenkins/Dockerfile) run `jenkins-plugin-cli` on [plugins.txt](jenkins/plugins.txt), which downloads each plugin and its dependencies into the image (`/usr/share/jenkins/ref/plugins/`). On every start, the container copies the plugins that are missing in the `jenkins-home` volume into `/var/jenkins_home/plugins`. So to add a plugin, add its id (the last part of its URL on <https://plugins.jenkins.io>, e.g. `ssh-agent`) as a line to `plugins.txt` and rebuild:
+
+```bash
+docker compose -f compose.jenkins.yaml up -d --build                               # builds the image and recreates the container
+docker compose -f compose.jenkins.yaml exec jenkins ls /var/jenkins_home/plugins   # check
+```
+
+Jobs and credentials stay, because they are in the volume. Installing a plugin in the UI (*Manage Jenkins → Plugins*) works too, but then it is only in the volume: after `down -v` it is gone, while `plugins.txt` is in git.
+
+**Updating Jenkins and the plugins.** Rebuild without the cache, otherwise Docker reuses the old `jenkins-plugin-cli` layer and downloads nothing:
+
+```bash
+docker compose -f compose.jenkins.yaml build --pull --no-cache
+docker compose -f compose.jenkins.yaml up -d
+```
+
+A plugin you updated yourself in the UI is not downgraded to the image's version. To let the image's version win, add `PLUGINS_FORCE_UPGRADE: "true"` under `environment:` of the service.
+
+> Access to the Docker socket is equivalent to **root** on the host, exactly like the `docker` group in Option A. Fine on a lab machine. The official Jenkins guide (<https://www.jenkins.io/doc/book/installing/docker/>) instead runs a separate Docker daemon in a `docker:dind` container; that needs a privileged container and makes the network setup harder, so this repo does not use it.
 
 Image documentation: <https://hub.docker.com/r/jenkins/jenkins>
 
@@ -105,7 +167,8 @@ The setup wizard asks for the initial admin password:
 
 ```bash
 sudo cat /var/lib/jenkins/secrets/initialAdminPassword                 # Option A
-docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword  # Option B
+docker compose -f compose.jenkins.yaml exec jenkins \
+  cat /var/jenkins_home/secrets/initialAdminPassword                   # Option B
 ```
 
 Choose **Install suggested plugins**, then create your admin user.

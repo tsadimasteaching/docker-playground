@@ -1,0 +1,43 @@
+# Jenkins in a container, able to run the pipelines of this repo. See Jenkins.md
+# (section 1, option B) and, for the connection to SonarQube, SonarQube.md (section 5.5).
+#
+# The image (jenkins/Dockerfile) adds the Docker CLI and the needed plugins to the
+# official image. The CLI talks to the HOST's Docker daemon through the mounted
+# socket, so the containers of the pipelines (maven, node, sonar-scanner-cli) and
+# the images it builds are created on the host, next to this container.
+#
+# Once: find the group that owns the Docker socket (as seen from a container) and
+# set it as DOCKER_GID in .env (see .env.example), so that the jenkins user in the
+# container may use the socket:
+#   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine stat -c %g /var/run/docker.sock
+#
+# Start:                 docker compose -f compose.jenkins.yaml up -d --build
+# Initial password:      docker compose -f compose.jenkins.yaml exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+# Stop (keep data):      docker compose -f compose.jenkins.yaml down
+# Stop and wipe all:     docker compose -f compose.jenkins.yaml down -v
+#
+# UI: http://<host>:8080   (JENKINS_PORT in .env to change it, e.g. if the backend uses 8080)
+#
+# Access to the Docker socket is equivalent to root on the host: fine for a lab
+# machine, not for a shared server.
+
+name: jenkins
+
+services:
+  jenkins:
+    build: ./jenkins
+    image: tickets-jenkins:lts
+    group_add:
+      - "${DOCKER_GID:?set DOCKER_GID in .env (see the top of compose.jenkins.yaml)}"
+    volumes:
+      # Jobs, plugins, credentials, workspaces. The Docker Pipeline plugin starts the
+      # stage containers with --volumes-from this container, so they see the
+      # workspace at the same path (/var/jenkins_home/workspace/...).
+      - jenkins-home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "${JENKINS_PORT:-8080}:8080"
+    restart: unless-stopped
+
+volumes:
+  jenkins-home:

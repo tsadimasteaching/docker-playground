@@ -1,0 +1,11 @@
+# Plugins for the Jenkinsfiles of this repo (one plugin id per line, latest version).
+# Installed into the image by jenkins-plugin-cli; the setup wizard can add more.
+workflow-aggregator
+git
+credentials-binding
+junit
+timestamper
+docker-workflow
+pipeline-graph-view
+sonar
+github
