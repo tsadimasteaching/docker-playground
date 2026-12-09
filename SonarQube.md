@@ -2,6 +2,48 @@
 
 How to run a SonarQube server next to Jenkins, measure the test coverage of the [backend](backend) and the [frontend](frontend), and show it, together with SonarQube's own code analysis (bugs, code smells, security hotspots, duplication), for every Jenkins build.
 
+## What is SonarQube?
+
+[SonarQube](https://www.sonarsource.com/products/sonarqube/) is a server for **code quality**. It reads the source code of a project **without running it** (*static analysis*), checks it against thousands of rules per language (Java, JavaScript, Vue, HTML, CSS, ...), and shows the results in a web UI, per project and over time.
+
+Tests check that the code **does** what it should. SonarQube checks **how** the code is written, and how much of it the tests cover:
+
+| It reports | Example |
+|------------|---------|
+| **Bugs** (reliability) | `if (status == "OPEN")` in Java compares references, not the text: use `.equals(...)` |
+| **Vulnerabilities** and **security hotspots** | a hard-coded password, an SQL query built by joining strings, a weak hash function. A hotspot is code a person must review: it may be fine |
+| **Code smells** (maintainability) | unused variables and imports, methods that are too long or too complex, empty `catch` blocks |
+| **Duplications** | the same block of code copied into several files |
+| **Coverage** | which lines and branches the tests execute. SonarQube does not measure this itself: it reads the reports of JaCoCo and Vitest |
+
+Each issue links to the line in the code, the rule it breaks, why it matters and how to fix it, so the UI is also a way to learn the good practices of a language.
+
+**Quality gate.** A set of pass/fail conditions, e.g. "the code changed since the last version has at least 80% coverage and no new bugs". Every analysis passes or fails it. In a pipeline, a failed gate stops the build, so code that makes the project worse is never packaged or deployed. The default gate looks only at **new code**: an old project does not have to be perfect, but every change must be clean ("clean as you code").
+
+**The parts:**
+
+- the **server** (web UI, rules, results) with its **database**: here two containers, started with [compose.sonarqube.yaml](compose.sonarqube.yaml).
+- a **scanner**, which runs where the code is (on your machine or in a CI build), analyses the code and uploads the results to the server. For Maven it is a plugin (`mvn sonar:sonar`), for other projects a command-line tool (`sonar-scanner`).
+- the **integration with CI**: the Jenkins plugin *SonarQube Scanner* passes the server address and token to the scanner and waits for the quality gate.
+
+The free edition, *Community Build*, is enough for this course. It analyses one branch per project; the paid editions and the hosted *SonarQube Cloud* (section 10) add branches and pull requests.
+
+### How we use it in this repository
+
+```mermaid
+flowchart LR
+    A["1. Start the server<br/>(once)"] --> B["2. Create the projects<br/>and a token (once)"] --> C["3. Connect Jenkins<br/>(once)"] --> D["4. Build with<br/>SONAR_ANALYSIS"] --> E["5. Read the results,<br/>fix, build again"]
+    E -.-> D
+```
+
+1. **Start the server** in containers on the Jenkins VM or your laptop (section 3).
+2. In its UI create one **project** per component (`tickets-backend`, `tickets-frontend`) and a **token** that lets Jenkins upload analyses (section 4).
+3. **Connect Jenkins**: store the token, register the server, and add a webhook through which SonarQube reports the quality gate back to Jenkins (section 5).
+4. **Run a build** of the backend or frontend job with the parameter `SONAR_ANALYSIS` ticked. The pipeline runs the tests with coverage, the scanner analyses the code and uploads the results, and the *Quality gate* stage waits for the verdict: only if the gate passes is the Docker image built and pushed (section 6).
+5. **Read the results** in SonarQube: issues, coverage per file and line, the quality gate. Fix what it found, push, and build again (section 7).
+
+Steps 1–3 are done once. After that, analysing is one tick in *Build with Parameters*. You can also look at the coverage without SonarQube (section 2) and analyse without Jenkins (section 8).
+
 ## Contents
 
 1. [How it fits together](#1-how-it-fits-together)
@@ -48,6 +90,111 @@ flowchart LR
 | SonarQube project key | `tickets-backend` | `tickets-frontend` |
 
 The two components are **two SonarQube projects**, just as they are two Jenkins jobs.
+
+### What the scanner sends
+
+A common misunderstanding: Jenkins sends the code to SonarQube and SonarQube analyses it. In fact **the analysis happens inside the build**, in the scanner; the server only hands out the rules beforehand and stores and evaluates the result afterwards. Jenkins itself sends nothing: the *SonarQube Scanner* plugin gives the scanner the server address and the token, and then waits for the quality gate.
+
+```mermaid
+%%{init: {"themeVariables": {"fontSize": "20px"}, "flowchart": {"nodeSpacing": 30, "rankSpacing": 60}}}%%
+flowchart TB
+    subgraph WS["① Jenkins workspace: left by the earlier stages"]
+        direction LR
+        SRC["src/<br/>source code"]
+        BIN["target/classes<br/>compiled classes"]
+        COV["jacoco.xml<br/>coverage"]
+        TST["surefire-reports<br/>test results"]
+        GIT[".git<br/>history"]
+    end
+
+    subgraph SC["② Scanner: mvn sonar:sonar, in the maven container"]
+        direction LR
+        RULES["active rules<br/>from the server"] --> SENS["sensors: Java, JaCoCo,<br/>Surefire, duplication,<br/>secrets, git blame"]
+    end
+
+    subgraph REP["③ Analysis report: one zip, ~60 kB"]
+        direction LR
+        R1["source<br/>text"]
+        R2["issues<br/>file + line"]
+        R3["metrics<br/>duplications"]
+        R4["coverage<br/>per line, tests"]
+        R5["git blame,<br/>commit id"]
+    end
+
+    subgraph SV["④ SonarQube server"]
+        direction LR
+        CE["background task:<br/>store, compare with<br/>previous analysis"] --> DB[("PostgreSQL")] --> UI["web UI<br/>:9000"]
+        CE --> QG{"quality gate<br/>on new code"}
+    end
+
+    JK(["⑤ Jenkins: Quality gate stage"])
+
+    WS --> SC
+    SC --> REP
+    REP -- "upload" --> SV
+    SV -. "webhook: quality gate OK / ERROR" .-> JK
+```
+
+Step by step, as it appears in the log of the SonarQube stage:
+
+| Log line | What happens |
+|----------|--------------|
+| `Load quality profiles`, `Load active rules` | The scanner asks the server **which rules** apply (the *quality profile*, by default *Sonar way*). Rules are changed in the UI, not in the repository, and apply from the next build on |
+| `18 files indexed` | It lists the files to analyse: sources and tests, as set in `pom.xml` / `sonar-project.properties` |
+| `Sensor JavaSensor [java]` | Applies the rules to each file: **issues** (bugs, code smells, vulnerabilities, hotspots) and metrics (lines, complexity). For Java it also needs the compiled classes from the Build stage, to know the types; it reads them, it does not send them |
+| `Sensor JaCoCo XML Report Importer` | Reads `jacoco.xml` from the Test stage: **coverage per line** (frontend: `lcov.info`) |
+| `Sensor SurefireSensor` | Reads the test reports: **number of tests, failures**. The tests are not run again |
+| `CPD Executor` | Finds **duplicated** blocks |
+| `Sensor TextAndSecretsSensor` | Looks for **secrets** (passwords, tokens) written into files |
+| `SCM Publisher ... git` | Runs `git blame`: **who changed each line and when**. This is how SonarQube knows which code is *new*, and the quality gate looks only at new code |
+| `Analysis report compressed ... zip size=61.2 kB`, `uploaded` | Sends everything above as **one report** to the server |
+| `ANALYSIS SUCCESSFUL, you can find the results at: ...` | The server has **accepted** the report. It is not evaluated yet |
+
+On the server the report becomes a **background task** (*Administration → Projects → Background Tasks*). Its id is in `target/sonar/report-task.txt` (`ceTaskId=...`), and that is the id the *Quality gate* stage waits for. The task stores the results, compares them with the previous analysis to find the new code, evaluates the quality gate and calls the webhook. Only then are the results in the UI.
+
+**What is not sent:** the `.jar`, the `.class` files, the coverage and test report files themselves (only the figures read from them), the dependencies, and the `target/` folder. The source code **is** sent, so that the UI can show each issue and each covered line in the code: whoever can open a project in SonarQube can read its code.
+
+**The order of the stages matters.** The scanner only reads what the earlier stages left in the workspace: without the Build stage the Java analysis lacks the classes, without `--coverage` in the Test stage there is no `lcov.info`, and coverage shows **0%** (section 9).
+
+### Where the checks are defined
+
+The repository does **not** define what is checked. The rules and the pass/fail conditions live **on the server**, and a new project gets the server's defaults automatically. The repository only says *what* to analyse and *when*:
+
+```mermaid
+%%{init: {"themeVariables": {"fontSize": "20px"}}}%%
+flowchart LR
+    subgraph REPO["In the repository (git)"]
+        direction TB
+        POM["pom.xml / sonar-project.properties<br/><b>what</b> to analyse:<br/>project key, files, coverage report"]
+        JF["Jenkinsfile<br/><b>when</b> to analyse,<br/>what a failed gate does"]
+    end
+    subgraph SERVER["On the SonarQube server (UI, database)"]
+        direction TB
+        QP["Quality profile<br/><b>which rules</b> per language"]
+        QGT["Quality gate<br/><b>pass / fail</b> conditions"]
+    end
+    REPO --> A(["analysis"])
+    SERVER --> A
+```
+
+For the backend build that we ran:
+
+| What | Where | In this repository |
+|------|-------|--------------------|
+| **Which rules** are checked (bugs, code smells, vulnerabilities, ...) | Server: **quality profile**, one per language | The built-in default **Sonar way core**: 263 active rules for Java, 20 for XML. Nobody chose it: every project uses the instance default. The log shows it: `Quality profile for java: Sonar way core` |
+| **When the analysis passes or fails** | Server: **quality gate** | The built-in default **Sonar way**, on new code: no new issues, all new security hotspots reviewed, coverage ≥ 80%, duplicated lines ≤ 3%. The webhook payload lists each condition (e.g. `"metric": "new_violations", "operator": "GREATER_THAN", "errorThreshold": "0"`) |
+| **What** is analysed | Repository: [backend/pom.xml](backend/pom.xml) | Only `sonar.projectKey` and `sonar.projectName`. The Maven plugin finds the rest from the Maven project itself: `src/main/java`, `src/test/java`, `target/classes`, the Surefire reports, and `target/site/jacoco/jacoco.xml` at its default path. The frontend needs more lines, in [sonar-project.properties](frontend/sonar-project.properties), because the stand-alone scanner knows nothing about the project |
+| **How coverage is measured** | Repository: `jacoco-maven-plugin` in `pom.xml` (frontend: `vite.config.js`) | Runs in the Test stage; the scanner only reads the report |
+| **When** it runs, and **what a failed gate does** | Repository: [backend/Jenkinsfile](backend/Jenkinsfile) | Only with `SONAR_ANALYSIS` ticked; `waitForQualityGate abortPipeline: true` fails the build, so no image is built |
+
+**See which ones apply** to a project: open the project → **Policies → Quality profiles** (one row per language, with the number of active rules; click it to see the rules) and **Policies → Quality gate**.
+
+**Change them**: the built-in *Sonar way* profiles and gate cannot be edited, so work on a copy:
+
+- **Rules:** *Quality Profiles* (top menu, under *Policies*) → the language → *Sonar way core* → ⋮ → **Copy**. In the copy, activate or deactivate rules. Then either ⋮ → **Set as Default** (all projects), or assign it to one project with the pencil icon on the project's *Policies → Quality profiles* page.
+- **Conditions:** *Quality Gates* (top menu) → *Sonar way* → **Copy**, change e.g. the coverage threshold in the copy, then **Set as Default** or select it on the project's *Policies → Quality gate* page.
+
+The new settings apply from the **next analysis**, without a commit. They are stored in the server's database, not in git: `docker compose -f compose.sonarqube.yaml down -v` loses them, and a second SonarQube server does not have them. To keep a profile, use *Back up* on the profile (an XML file) and *Restore* on the other server.
 
 ## 2. Coverage on your own machine
 
@@ -315,7 +462,7 @@ In SonarQube, each project's **Overview** has two tabs:
 
 Click on the coverage figure to get a list of files and, for each file, the source with a coloured bar per line: green covered, red not covered, yellow partly covered branches.
 
-**Quality gate.** The default gate **Sonar way** fails if the **new** code has coverage below **80%**, more than 3% duplication, or any new issue or unreviewed hotspot. The first analysis of a project has no "new" code, so it passes; the gate starts to matter from the second analysis on. *Quality Gates* (top menu) shows the conditions; the Community Build lets you copy the gate and edit the copy, e.g. to lower the coverage threshold for a course.
+**Quality gate.** The default gate **Sonar way** fails if the **new** code has coverage below **80%**, more than 3% duplication, or any new issue or unreviewed hotspot. The first analysis of a project has no "new" code, so it passes; the gate starts to matter from the second analysis on. *Quality Gates* (top menu) shows the conditions; the Community Build lets you copy the gate and edit the copy, e.g. to lower the coverage threshold for a course (how: section 1, [Where the checks are defined](#where-the-checks-are-defined)).
 
 **Exclude files from coverage.** Code that is not worth testing (e.g. `main.js` that only mounts the app, configuration classes) can be excluded from the coverage figure without excluding it from the rest of the analysis:
 
