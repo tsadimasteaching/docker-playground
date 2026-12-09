@@ -3,7 +3,7 @@
 A hands-on repo for learning Docker with a realistic three-tier app: a **Vue.js** frontend, a **Spring Boot** (Maven) REST API and a **PostgreSQL** database.
 
 > **This `main` branch is the starting point.** The application works, but there are **no Dockerfiles and no Compose file yet**. You will write them step by step in [section 4](#4-containerizing-the-app-step-by-step).
-> A complete reference solution is on the **[`docker`](../../tree/docker) branch** (`git checkout docker`).
+> A complete reference solution is on the **[`docker`](../../tree/docker) branch** (`git checkout docker`). All branches: [Branches](#branches).
 
 The app is a small **ticketing system**:
 
@@ -20,6 +20,32 @@ What we are going to containerize:
                  │ Vue (Vite)           │ ───► │ Spring Boot :8080    │ ───► │ PostgreSQL   │
                  └──────────────────────┘      └──────────────────────┘      └──────────────┘
 ```
+
+## Branches
+
+The repository has one branch per stage of the course. Each branch contains everything of the previous one and adds a topic:
+
+```mermaid
+flowchart LR
+    M["main<br/>the app, no Docker files<br/>(exercise)"] --> D["docker<br/>containers, Compose,<br/>Jenkins, registry"] --> S["sonarqube<br/>test coverage,<br/>SonarQube"]
+```
+
+| Branch | What it adds | Main files | Start reading |
+|--------|--------------|------------|---------------|
+| [`main`](../../tree/main) | The three-tier app (Vue, Spring Boot, PostgreSQL) with its tests and a dev container. **No** Dockerfiles or Compose file: you write them as an exercise | `backend/`, `frontend/`, `.devcontainer/` | this README, [section 4](#4-containerizing-the-app-step-by-step) |
+| [`docker`](../../tree/docker) | The **reference solution** of section 4, and more: <ul><li>naive, multi-stage and distroless Dockerfiles, `.dockerignore`</li><li>Compose for the whole stack, `.env`, Compose secrets</li><li>Jenkins pipelines that build, test and push the images</li><li>publishing the images to `ghcr.io`</li></ul> | `backend/Dockerfile*`, `frontend/Dockerfile*`, `frontend/nginx/`, `compose.yaml`, `compose.secrets.yaml`, `compose.distroless.yaml`, `.env.example`, `backend/Jenkinsfile`, `frontend/Jenkinsfile`, `Jenkins.md`, `backend/Jenkins.md`, `frontend/Jenkins.md`, `ContainerRegistry.md` | its `README.md`, then `Jenkins.md` and `ContainerRegistry.md` |
+| [`sonarqube`](../../tree/sonarqube) | Everything of `docker`, plus: <ul><li>**test coverage**: JaCoCo (backend), Vitest coverage (frontend)</li><li>a **SonarQube** server and optional SonarQube + quality-gate stages in the Jenkins pipelines</li><li>**Jenkins as a container** (image with Docker CLI and plugins), as an alternative to installing it on a VM</li></ul> | `compose.sonarqube.yaml`, `SonarQube.md`, `frontend/sonar-project.properties`, JaCoCo in `backend/pom.xml`, `compose.jenkins.yaml`, `jenkins/` | `SonarQube.md`, `Jenkins.md` (option B) |
+
+Switch between them with:
+
+```bash
+git fetch origin
+git switch docker          # or: git switch sonarqube / git switch main
+```
+
+Commit or stash your own changes before you switch. To compare your own solution with the reference without switching, compare your working copy with the `docker` branch: `git diff origin/docker -- backend/Dockerfile.multistage`. To read a file of another branch: `git show origin/docker:compose.yaml`.
+
+> Jenkins jobs build **one branch** (*Branch Specifier* in the job configuration, e.g. `*/docker`). The SonarQube stages exist only on `sonarqube`, so a job that builds `docker` has no `SONAR_ANALYSIS` parameter.
 
 ## Repository structure
 
