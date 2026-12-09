@@ -18,6 +18,8 @@ Tests check that the code **does** what it should. SonarQube checks **how** the 
 
 Each issue links to the line in the code, the rule it breaks, why it matters and how to fix it, so the UI is also a way to learn the good practices of a language.
 
+> **Names in the UI.** Recent versions run in *Multi-Quality Rule* (**MQR**) mode, shown at the bottom of each page. The UI then groups rules and issues by the **software quality** they harm instead of by type: **Security** (vulnerabilities), **Reliability** (bugs) and **Maintainability** (code smells), with the severities *Blocker, High, Medium, Low, Info*. One rule can harm more than one quality. The section **Mode** of *Administration → Configuration → General Settings* (also linked from the *Looking for Bugs, Vulnerabilities, or Code Smells?* box on the *Rules* page) switches the whole server to the classic **Standard Experience**, with the types *Bugs / Vulnerabilities / Code Smells*. This guide uses both names.
+
 **Quality gate.** A set of pass/fail conditions, e.g. "the code changed since the last version has at least 80% coverage and no new bugs". Every analysis passes or fails it. In a pipeline, a failed gate stops the build, so code that makes the project worse is never packaged or deployed. The default gate looks only at **new code**: an old project does not have to be perfect, but every change must be clean ("clean as you code").
 
 **The parts:**
@@ -187,14 +189,14 @@ For the backend build that we ran:
 | **How coverage is measured** | Repository: `jacoco-maven-plugin` in `pom.xml` (frontend: `vite.config.js`) | Runs in the Test stage; the scanner only reads the report |
 | **When** it runs, and **what a failed gate does** | Repository: [backend/Jenkinsfile](backend/Jenkinsfile) | Only with `SONAR_ANALYSIS` ticked; `waitForQualityGate abortPipeline: true` fails the build, so no image is built |
 
-**See which ones apply** to a project: open the project → **Policies → Quality profiles** (one row per language, with the number of active rules; click it to see the rules) and **Policies → Quality gate**.
+**See which ones apply** to a project: open the project → left menu **Policies → Quality profiles** (one row per language: *Instance default: Sonar way core*, *Built-in*, and the number of active rules; click the number to see the rules: for Java, grouped as Security 68, Reliability 189, Maintainability 48, each with its severity and a description with compliant and non-compliant code) and **Policies → Quality gate** (*Always use the instance default quality gate*, *Current: Sonar way*).
 
 **Change them**: the built-in *Sonar way* profiles and gate cannot be edited, so work on a copy:
 
-- **Rules:** *Quality Profiles* (top menu, under *Policies*) → the language → *Sonar way core* → ⋮ → **Copy**. In the copy, activate or deactivate rules. Then either ⋮ → **Set as Default** (all projects), or assign it to one project with the pencil icon on the project's *Policies → Quality profiles* page.
-- **Conditions:** *Quality Gates* (top menu) → *Sonar way* → **Copy**, change e.g. the coverage threshold in the copy, then **Set as Default** or select it on the project's *Policies → Quality gate* page.
+- **Rules:** top menu **Policies ▾ → Quality Profiles** → *Sonar way core* of the language. Its page shows *Built-in* and *Default*, the active and inactive rules (Java: **263 active, 517 inactive**: the built-in profile is a selection, not all the rules the analyser knows) and a *Rule breakdown* per software quality. The ⋮ button at the top right offers **Compare**, **Extend** and **Copy** (nothing that changes the built-in profile itself). Prefer **Extend**: an extended profile *inherits* the rules of *Sonar way core*, including the ones new SonarQube versions add, and only records your changes; its *Inheritance* section then shows the parent and the number of overridden rules. **Compare** lists the rules that differ between two profiles of the same language, e.g. your profile and *Sonar way core*. In your profile, **Activate More Rules** adds rules, and **Deactivate** next to a rule (in the rule list of the profile) removes it. In the built-in profile these buttons are greyed out: that is why you need the copy. Then either ⋮ (top right of your profile's page) → **Set as Default** (all projects), or assign it to one project with the pencil icon on the project's *Policies → Quality profiles* page (or **Change Projects** on the profile).
+- **Conditions:** top menu **Policies ▾ → Quality Gates** → *Sonar way* → **Copy** (*Copy Quality Gate*), change e.g. the coverage threshold in the copy (or **Add Condition**). Then either **Set as Default** (all projects that follow the default), or on the project's *Policies → Quality gate* page choose **Always use a specific quality gate**, pick the copy and **Save**.
 
-The new settings apply from the **next analysis**, without a commit. They are stored in the server's database, not in git: `docker compose -f compose.sonarqube.yaml down -v` loses them, and a second SonarQube server does not have them. To keep a profile, use *Back up* on the profile (an XML file) and *Restore* on the other server.
+The new settings apply from the **next analysis**, without a commit. They are stored in the server's database, not in git: `docker compose -f compose.sonarqube.yaml down -v` loses them, and a second SonarQube server does not have them. To keep a profile, use **Backup** in the ⋮ menu at the top right of **your** profile's page (built-in profiles do not need it: every server has them) (an XML file) and **Restore Profile** on the *Quality Profiles* page of the other server.
 
 ## 2. Coverage on your own machine
 
@@ -462,7 +464,7 @@ In SonarQube, each project's **Overview** has two tabs:
 
 Click on the coverage figure to get a list of files and, for each file, the source with a coloured bar per line: green covered, red not covered, yellow partly covered branches.
 
-**Quality gate.** The default gate **Sonar way** fails if the **new** code has coverage below **80%**, more than 3% duplication, or any new issue or unreviewed hotspot. The first analysis of a project has no "new" code, so it passes; the gate starts to matter from the second analysis on. *Quality Gates* (top menu) shows the conditions; the Community Build lets you copy the gate and edit the copy, e.g. to lower the coverage threshold for a course (how: section 1, [Where the checks are defined](#where-the-checks-are-defined)).
+**Quality gate.** The default gate **Sonar way** fails if the **new** code has coverage below **80%**, more than 3% duplication, or any new issue or unreviewed hotspot. The first analysis of a project has no "new" code, so it passes; the gate starts to matter from the second analysis on. *Policies ▾ → Quality Gates* (top menu) shows the conditions; the Community Build lets you copy the gate and edit the copy, e.g. to lower the coverage threshold for a course (how: section 1, [Where the checks are defined](#where-the-checks-are-defined)).
 
 **Exclude files from coverage.** Code that is not worth testing (e.g. `main.js` that only mounts the app, configuration classes) can be excluded from the coverage figure without excluding it from the rest of the analysis:
 
