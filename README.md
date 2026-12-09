@@ -28,9 +28,9 @@ The app is a small **ticketing system**:
 | [`compose.distroless.yaml`](compose.distroless.yaml) | Override file: builds the backend from `Dockerfile.distroless` (section 7) |
 | [`compose.sonarqube.yaml`](compose.sonarqube.yaml) | SonarQube server (+ its PostgreSQL) for the Jenkins pipelines; separate from the app stack |
 | [`compose.jenkins.yaml`](compose.jenkins.yaml), [`jenkins/`](jenkins) | Jenkins as a container (image with Docker CLI and plugins, uses the host's Docker daemon); alternative to installing it on the VM, see [Jenkins.md](Jenkins.md#option-b-jenkins-in-a-container) |
-| [`.env.example`](.env.example)    | Template for `.env` (DB credentials, ports) used by Compose              |
+| [`.env.example`](.env.example)    | Template for `.env` (DB credentials, ports; SonarQube and Jenkins settings) used by Compose |
 | `backend/Jenkinsfile`, `frontend/Jenkinsfile` | Jenkins pipelines for each component: build, test (with coverage), optional SonarQube analysis, Docker image, push to ghcr.io. See the *CI with Jenkins* section of each README |
-| [`Jenkins.md`](Jenkins.md)        | Installing and setting up Jenkins on a VM, pipeline syntax reference, GitHub webhooks, SSH/Ansible deploys |
+| [`Jenkins.md`](Jenkins.md)        | Installing and setting up Jenkins on a VM or as a container, pipeline syntax reference, GitHub webhooks, SSH/Ansible deploys |
 | [`ContainerRegistry.md`](ContainerRegistry.md) | Pushing the images to GitHub Packages (`ghcr.io`): by hand, from Jenkins, from GitHub Actions (section 6) |
 | [`SonarQube.md`](SonarQube.md) | Test coverage (JaCoCo, Vitest) and code analysis with SonarQube: server, Jenkins integration, quality gate |
 

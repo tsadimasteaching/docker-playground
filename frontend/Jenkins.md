@@ -53,7 +53,9 @@ On the Jenkins machine you need:
   sudo -u jenkins docker ps
   ```
   If you get `permission denied`, run `sudo usermod -aG docker jenkins && sudo systemctl restart jenkins`.
-- [ ] The plugins **Docker Pipeline**, **Git**, **Pipeline**, **Credentials Binding**, **JUnit** and **Timestamper** (*Manage Jenkins → Plugins*). All of them except *Docker Pipeline* come with the suggested plugins.
+- [ ] The plugins **Docker Pipeline**, **Git**, **Pipeline**, **Credentials Binding**, **JUnit** and **Timestamper** (*Manage Jenkins → Plugins*). All of them except *Docker Pipeline* come with the suggested plugins. For the optional SonarQube stages also **SonarQube Scanner**.
+
+With **Jenkins in a container** ([compose.jenkins.yaml](../compose.jenkins.yaml), [../Jenkins.md, option B](../Jenkins.md#option-b-jenkins-in-a-container)) the Docker CLI and these plugins are already in the image. Check Docker from the repository root with `docker compose -f compose.jenkins.yaml exec jenkins docker ps`; `permission denied` there means a wrong `DOCKER_GID` in `.env`.
 
 You do **not** need Node or npm on the Jenkins machine: the Install, Test and Build stages run inside the `node:24-alpine` container.
 
@@ -110,7 +112,7 @@ You don't need to set anything else in the form. The build parameters, the timeo
 
 Click **Build Now**.
 
-Jenkins learns about the `PUSH_IMAGE` parameter only by running the Jenkinsfile, so the first build runs with the **default** value: `PUSH_IMAGE = true`. If you have not created the `docker-push-secret` credential (section 3), Install, Test, Build and Docker build succeed but **Docker push fails** with `Could not find credentials entry with ID 'docker-push-secret'`. That's expected; continue with the next build.
+Jenkins learns about the `PUSH_IMAGE` and `SONAR_ANALYSIS` parameters only by running the Jenkinsfile, so the first build runs with the **default** value: `PUSH_IMAGE = true`. If you have not created the `docker-push-secret` credential (section 3), Install, Test, Build and Docker build succeed but **Docker push fails** with `Could not find credentials entry with ID 'docker-push-secret'`. That's expected; continue with the next build.
 
 ### Later builds
 

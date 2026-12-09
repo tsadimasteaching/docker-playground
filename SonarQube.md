@@ -113,6 +113,8 @@ The data (projects, analyses, users, installed plugins) lives in named volumes, 
 | `tickets-backend` | `tickets-backend` | `main` |
 | `tickets-frontend` | `tickets-frontend` | `main` |
 
+Keep `main` as the main branch name even while you work on another git branch. The Community Build keeps **one branch per project**: every analysis lands in it, whichever git branch Jenkins built, so the name is only a label. Which branch is built is set in the Jenkins job (section 6).
+
 On the next page choose **Use the global setting** for the new-code definition (*previous version*). When SonarQube then asks how you want to analyse the project, you can stop: Jenkins does that.
 
 > The keys must match the ones in the code: `<sonar.projectKey>` in [backend/pom.xml](backend/pom.xml) and `sonar.projectKey` in [frontend/sonar-project.properties](frontend/sonar-project.properties).
@@ -161,7 +163,7 @@ Click **Generate** and copy the token (`sqa_...`). It is shown only **once**.
 
 **Save.**
 
-> **Do not use `http://localhost:9000`** as the server URL. The scanner runs **inside a container** (`maven` or `sonar-scanner-cli`), and there `localhost` is the container itself, not the VM. Use an address of the VM that is reachable from the containers: its IP address or DNS name.
+> **Do not use `http://localhost:9000`** as the server URL. The scanner runs **inside a container** (`maven` or `sonar-scanner-cli`), and there `localhost` is the container itself, not the VM. Use an address of the VM that is reachable from the containers: its IP address or DNS name. With Jenkins and SonarQube in containers on your laptop: `http://172.17.0.1:9000` (section 5.5).
 
 ### 5.4 Webhook: SonarQube → Jenkins
 
@@ -187,9 +189,11 @@ Then create the webhook. In SonarQube: *Administration → Configuration → Web
 
 Here, too, `localhost` does not work: SonarQube runs in a container. If Jenkins listens on another port (see [Jenkins.md, section 1](Jenkins.md#1-installation)), use that one.
 
+**Check it** after the first analysis (section 6): the webhook's **Last delivery** shows a date instead of *Never*, and ⋮ → *Show latest delivery* shows **Response: 200**. A green quality-gate stage alone does not prove that the webhook works: `waitForQualityGate` first asks SonarQube itself, and if the analysis is already done it never needs the webhook. With a broken webhook the builds then pass sometimes and time out at other times.
+
 ### 5.5 Jenkins in a container
 
-If Jenkins runs from [compose.jenkins.yaml](compose.jenkins.yaml) ([Jenkins.md, Option B](Jenkins.md#option-b-jenkins-in-a-container)) next to [compose.sonarqube.yaml](compose.sonarqube.yaml), sections 5.1 to 5.4 stay the same (the SonarQube Scanner plugin is already in the image). Only the **two URLs** need care, because three different containers talk to each other:
+If Jenkins runs from [compose.jenkins.yaml](compose.jenkins.yaml) ([Jenkins.md, Option B](Jenkins.md#option-b-jenkins-in-a-container)) next to [compose.sonarqube.yaml](compose.sonarqube.yaml), sections 5.1 to 5.4 stay the same (the SonarQube Scanner plugin is already in the image; in *Allowed addresses* of section 5.4 put the `<host>` address chosen below). Only the **two URLs** need care, because three different containers talk to each other:
 
 ```mermaid
 flowchart LR
@@ -217,7 +221,7 @@ What `<host>` is:
 | Where it runs | `<host>` |
 |---------------|----------|
 | VM | the VM's IP address (`hostname -I`) or DNS name |
-| Linux laptop | your LAN IP (`ip -4 route get 1.1.1.1`, after `src`), or `172.17.0.1`, the host's address on Docker's default bridge: it does not change when you switch Wi-Fi |
+| Linux laptop | **`172.17.0.1`**, the host's address on Docker's default bridge (`ip -4 addr show docker0`): it does not change when you switch Wi-Fi. Your LAN IP also works, until it changes |
 | Docker Desktop (macOS/Windows) | `host.docker.internal` |
 
 **Why not the container names?** `http://sonarqube:9000` and `http://jenkins:8080` do not work, even though both are containers:
@@ -244,6 +248,11 @@ Set *Manage Jenkins → System → Jenkins Location → Jenkins URL* to `http://
 ## 6. Run the pipelines
 
 Both [backend/Jenkinsfile](backend/Jenkinsfile) and [frontend/Jenkinsfile](frontend/Jenkinsfile) have a parameter **`SONAR_ANALYSIS`**, **unticked by default**, so the pipelines also work on a Jenkins without SonarQube. Run the job with **Build with Parameters** and tick `SONAR_ANALYSIS`.
+
+If there is no `SONAR_ANALYSIS` in the form (only `PUSH_IMAGE`), Jenkins has not yet run a Jenkinsfile that has it:
+
+- The job must build a branch whose Jenkinsfile has the SonarQube stages: check *Configure → Branch Specifier* (e.g. `*/main`), and that the change is pushed. The **SonarQube** stage must appear in the build; the first lines of the log show which branch and commit were checked out.
+- Jenkins learns the parameters by running the Jenkinsfile, so run **Build Now** once more after changing the branch; the next build has the new parameter.
 
 > To always analyse, change `defaultValue: false` to `true` for `SONAR_ANALYSIS` in the Jenkinsfile.
 
