@@ -34,4 +34,4 @@ if [ -f frontend/package.json ]; then
   (cd frontend && npm ci) || echo "npm ci failed (not fatal)."
 fi
 
-echo "Dev container ready. Try: docker version && cd backend && docker build -t tickets:naive ."
+echo "Dev container ready. Try: docker version && cd backend && docker build -t tickets-backend:naive ."

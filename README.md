@@ -79,7 +79,7 @@ Choose **one** of the options.
 
 Everything (Docker, JDK, Maven, Node) is pre-installed.
 
-- **Codespaces:** on GitHub click **Code → Codespaces → Create codespace on main**.
+- **Codespaces:** on GitHub click **Code → Codespaces → Create codespace on sonarqube**.
 - **VS Code locally:** install Docker (see option B) and the *Dev Containers* extension, open the folder and choose **Reopen in Container**.
 
 The dev container uses *docker-in-docker*: there is a full Docker engine **inside** the container, so `docker build`, `docker run` and `docker compose` work as on a normal machine. Ports 8080, 8081 and 5173 are forwarded automatically.
