@@ -28,7 +28,8 @@ services:
     build: ./jenkins
     image: tickets-jenkins:lts
     group_add:
-      - "${DOCKER_GID:?set DOCKER_GID in .env (see the top of compose.jenkins.yaml)}"
+      # the message is shown if DOCKER_GID is missing from .env
+      - "${DOCKER_GID:?set DOCKER_GID in .env}"
     volumes:
       # Jobs, plugins, credentials, workspaces. The Docker Pipeline plugin starts the
       # stage containers with --volumes-from this container, so they see the

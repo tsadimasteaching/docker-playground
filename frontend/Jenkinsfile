@@ -25,9 +25,12 @@ pipeline {
 
     parameters {
         booleanParam(name: 'PUSH_IMAGE', defaultValue: true,
-                     description: 'Push the image to the container registry (needs the docker-push-secret credential)')
+                     description: 'Push the image to the container registry ' +
+                                  '(needs the docker-push-secret credential)')
         booleanParam(name: 'SONAR_ANALYSIS', defaultValue: false,
-                     description: 'Analyse the code and its test coverage with SonarQube (needs the sonarqube server in Jenkins)')
+                     description: 'Analyse the code and its test coverage ' +
+                                  'with SonarQube ' +
+                                  '(needs the sonarqube server in Jenkins)')
     }
 
     options {
@@ -38,12 +41,12 @@ pipeline {
     }
 
     environment {
-        // ---- change these for your own fork / GitHub account (lowercase!) ----
+        // ---- change these for your fork / GitHub account (lowercase!) ----
         REGISTRY      = 'ghcr.io'
         REGISTRY_USER = 'tsadimas'
         IMAGE         = "${REGISTRY}/${REGISTRY_USER}/tickets-frontend"
         SOURCE_REPO   = 'https://github.com/tsadimasteaching/docker-playground'
-        // -----------------------------------------------------------------------
+        // -------------------------------------------------------------------
 
         // Jenkins runs the container as its own (non-root) uid without a usable
         // HOME, so point npm's cache into the workspace.
@@ -58,7 +61,7 @@ pipeline {
             agent {
                 docker {
                     image 'node:24-alpine'
-                    reuseNode true   // same workspace as the rest of the pipeline
+                    reuseNode true   // same workspace as the other stages
                 }
             }
             stages {
@@ -76,7 +79,11 @@ pipeline {
                         dir('frontend') {
                             // Vitest's built-in JUnit reporter -> report for Jenkins
                             // --coverage -> coverage/lcov.info for SonarQube (vite.config.js)
-                            sh 'npx vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml'
+                            sh '''
+                                npx vitest run --coverage \
+                                    --reporter=default --reporter=junit \
+                                    --outputFile.junit=reports/junit.xml
+                            '''
                         }
                     }
                     post {
@@ -140,16 +147,18 @@ pipeline {
             steps {
                 script {
                     // Unique, traceable tag: <short commit>-<build number>, e.g. 3272ae3-17
-                    def commit = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+                    def commit = sh(script: 'git rev-parse --short HEAD',
+                                    returnStdout: true).trim()
                     env.TAG = "${commit}-${env.BUILD_NUMBER}"
                 }
                 dir('frontend') {
                     // Single quotes: the shell (not Groovy) expands the variables.
                     // The OCI labels link the package to the GitHub repository.
                     sh '''
+                        OCI=org.opencontainers.image
                         docker build --pull -f Dockerfile.multistage \
-                            --label org.opencontainers.image.source=$SOURCE_REPO \
-                            --label org.opencontainers.image.revision=$(git rev-parse HEAD) \
+                            --label $OCI.source=$SOURCE_REPO \
+                            --label $OCI.revision=$(git rev-parse HEAD) \
                             -t $IMAGE:$TAG \
                             -t $IMAGE:latest .
                     '''
@@ -161,14 +170,16 @@ pipeline {
             when { expression { params.PUSH_IMAGE } }
             steps {
                 // The token is visible only inside this block and is masked in the log.
-                withCredentials([string(credentialsId: 'docker-push-secret', variable: 'DOCKER_TOKEN')]) {
+                withCredentials([string(credentialsId: 'docker-push-secret',
+                                        variable: 'DOCKER_TOKEN')]) {
                     sh '''
                         # Private, throw-away Docker config: the login is not left behind
                         # in ~/.docker/config.json of the Jenkins user.
                         export DOCKER_CONFIG=$(mktemp -d)
                         trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 
-                        echo "$DOCKER_TOKEN" | docker login $REGISTRY -u $REGISTRY_USER --password-stdin
+                        echo "$DOCKER_TOKEN" | docker login $REGISTRY \
+                            -u $REGISTRY_USER --password-stdin
                         docker push $IMAGE:$TAG
                         docker push $IMAGE:latest
                     '''

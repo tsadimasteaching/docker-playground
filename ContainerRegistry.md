@@ -276,12 +276,14 @@ To run the pipeline **without** pushing (e.g. before you have created the creden
 ### 6.3 How the token is handled
 
 ```groovy
-withCredentials([string(credentialsId: 'docker-push-secret', variable: 'DOCKER_TOKEN')]) {
+withCredentials([string(credentialsId: 'docker-push-secret',
+                        variable: 'DOCKER_TOKEN')]) {
     sh '''
         export DOCKER_CONFIG=$(mktemp -d)
         trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 
-        echo "$DOCKER_TOKEN" | docker login $REGISTRY -u $REGISTRY_USER --password-stdin
+        echo "$DOCKER_TOKEN" | docker login $REGISTRY \
+            -u $REGISTRY_USER --password-stdin
         docker push $IMAGE:$TAG
         docker push $IMAGE:latest
     '''
