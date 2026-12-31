@@ -1,0 +1,96 @@
+# Builds the images of the reference solution and pushes them to the GitHub
+# Container Registry, under the account that owns the repository:
+#
+#   ghcr.io/<owner>/tickets-backend     from backend/Dockerfile.multistage
+#   ghcr.io/<owner>/tickets-frontend    from frontend/Dockerfile.multistage
+#
+# Tags: "latest" and the first 7 characters of the commit. Each tag works on
+# amd64 (most PCs and servers) and arm64 (Macs with Apple silicon).
+#
+# No personal token is needed: GITHUB_TOKEN is created for every run.
+# The first push creates a PRIVATE package. To make it public, see section 4
+# of ContainerRegistry.md.
+name: Publish images
+
+on:
+  push:
+    branches: [docker]
+    paths:
+      - backend/**
+      - frontend/**
+      - .github/workflows/publish-images.yml
+
+permissions:
+  contents: read
+  packages: write
+
+# If a new push arrives, stop the run of the previous one.
+concurrency:
+  group: publish-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # One build per image and architecture, each on a machine of that
+  # architecture. Nothing is emulated, so the builds are fast.
+  build:
+    name: ${{ matrix.component }} (${{ matrix.arch }})
+    strategy:
+      matrix:
+        component: [backend, frontend]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      COMPONENT: ${{ matrix.component }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to ghcr.io
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        run: |
+          # image names must be lowercase, account names may not be
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tickets-$COMPONENT"
+          tag="${GITHUB_SHA::7}-$ARCH"
+          # the "source" label links the package to this repository
+          docker build \
+            -f "$COMPONENT/Dockerfile.multistage" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$image:$tag" \
+            "$COMPONENT"
+          docker push "$image:$tag"
+
+  # Joins the two architectures under one tag (a manifest list), so that
+  # "docker pull" picks the right one.
+  manifest:
+    name: ${{ matrix.component }} (tags)
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        component: [backend, frontend]
+    env:
+      COMPONENT: ${{ matrix.component }}
+    steps:
+      - name: Log in to ghcr.io
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create the tags
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tickets-$COMPONENT"
+          sha="${GITHUB_SHA::7}"
+          docker buildx imagetools create \
+            -t "$image:$sha" -t "$image:latest" \
+            "$image:$sha-amd64" "$image:$sha-arm64"
+          docker buildx imagetools inspect "$image:$sha"
